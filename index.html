@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Espiral de Vogel - Branqueamento e Frenagem</title>
+    <style>
+        /* RESET E LAYOUT BÁSICO */
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000000;
+        }
+
+        /* CONTAINER DO FUNDO ANIMADO */
+        #bg-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            background-color: #000000;
+        }
+
+        /* A ONDA DE COR (RIPPLE) */
+        .ripple {
+            position: absolute;
+            border-radius: 50%;
+            transform: scale(0);
+            transition: transform 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        /* CAMADA DO CANVAS */
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="bg-container"></div>
+    <canvas id="vogelCanvas"></canvas>
+
+    <script>
+        // ==========================================
+        // ⚙️ 1. PAINEL DE CONFIGURAÇÃO RÁPIDA
+        // ==========================================
+        
+        // TEMPO E QUANTIDADE
+        const TEMPO_EM_SEGUNDOS = 1;     // Duração da animação de crescimento
+        const BOLINHAS_INICIO = 1;         // Quantidade inicial
+        const BOLINHAS_FIM = 7000;         // Quantidade final
+        
+        // ESTÉTICA E FÍSICA
+        const CORES_DESDE_O_INICIO = true; // true = Nascem coloridas / false = Nascem brancas
+        const VELOCIDADE_GIRO = 0.000;     // Velocidade da rotação no início
+        const GIRO_INFINITO = false;       // Deixe false para o freio funcionar perfeitamente no final
+
+        // O EFEITO DE CLÍMAX (BRANQUEAMENTO + FRENAGEM)
+        const INICIO_BRANQUEAMENTO = 0.7;  // Aos 60% do tempo as cores somem e a espiral começa a frear
+
+        // ==========================================
+        
+        const DURACAO_ANIMACAO = TEMPO_EM_SEGUNDOS * 1000; 
+
+        // ==========================================
+        // 2. VARIÁVEIS DE ESTADO E MEMÓRIA
+        // ==========================================
+        let animacaoConcluida = false; 
+        let tempoInicio = null;
+        let animationFrameId = null;
+        let anguloGlobal = 0; 
+
+        const canvas = document.getElementById('vogelCanvas');
+        const ctx = canvas.getContext('2d');
+        const bgContainer = document.getElementById('bg-container');
+        
+        let dots = []; 
+        let corAtualDoFundo = '#000000'; 
+        let isAnimatingRipple = false; 
+
+        // ==========================================
+        // 3. INICIALIZAÇÃO E PRÉ-CÁLCULO DE CORES
+        // ==========================================
+        function init() {
+            resizeCanvas();
+            
+            for (let i = 1; i <= BOLINHAS_FIM; i++) {
+                const h = Math.floor(Math.random() * 360); 
+                const s = Math.floor(Math.random() * 21) + 80; // Saturação 80 a 100%
+                const l = Math.floor(Math.random() * 51) + 30; // Luminosidade 30 a 80%
+                
+                const corSecreta = `hsl(${h}, ${s}%, ${l}%)`;
+
+                dots.push({ 
+                    x: 0, y: 0, radius: 0, 
+                    h: h, s: s, l: l, 
+                    secretColor: corSecreta 
+                });
+            }
+
+            animationFrameId = requestAnimationFrame(loopDeAnimacao);
+        }
+
+        // ==========================================
+        // 4. O MOTOR DE TEMPO (Game Loop com Frenagem)
+        // ==========================================
+        function loopDeAnimacao(timestamp) {
+            if (!tempoInicio) tempoInicio = timestamp;
+            
+            const tempoDecorrido = timestamp - tempoInicio;
+            const progresso = Math.min(tempoDecorrido / DURACAO_ANIMACAO, 1.0); 
+
+            // 🛑 A MÁGICA DA FRENAGEM
+            let velocidadeAtual = VELOCIDADE_GIRO;
+
+            if (!animacaoConcluida && progresso >= INICIO_BRANQUEAMENTO) {
+                // Descobre o quão avançado está o branqueamento (de 0.0 a 1.0)
+                const fracaoFade = (progresso - INICIO_BRANQUEAMENTO) / (1.0 - INICIO_BRANQUEAMENTO);
+                
+                // Reduz a velocidade gradualmente até chegar a 0 no exato final
+                velocidadeAtual = VELOCIDADE_GIRO * (1 - fracaoFade);
+            }
+
+            // Gira a galáxia com a velocidade calculada
+            if (!animacaoConcluida || GIRO_INFINITO) {
+                // Se for giro infinito, volta à velocidade normal após o fim (para continuar)
+                if (animacaoConcluida && GIRO_INFINITO) velocidadeAtual = VELOCIDADE_GIRO;
+                
+                anguloGlobal += velocidadeAtual;
+            }
+
+            const bolinhasAtuaisFloat = BOLINHAS_INICIO + ((BOLINHAS_FIM - BOLINHAS_INICIO) * progresso);
+
+            desenharQuadroDaEspiral(bolinhasAtuaisFloat, progresso);
+
+            if (progresso >= 1.0 && !animacaoConcluida) {
+                animacaoConcluida = true;
+                desenharQuadroDaEspiral(BOLINHAS_FIM, 1.0); 
+            }
+
+            if (!animacaoConcluida || GIRO_INFINITO) {
+                animationFrameId = requestAnimationFrame(loopDeAnimacao);
+            }
+        }
+
+        // ==========================================
+        // 5. A FÍSICA, GEOMETRIA E PINTURA
+        // ==========================================
+        function desenharQuadroDaEspiral(bolinhasAtuaisFloat, progressoAtual) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const maxRadius = canvas.height * 0.45; 
+            
+            const c = maxRadius / Math.sqrt(bolinhasAtuaisFloat);
+            const baseDotRadius = c * 0.45; 
+
+            const limiteDeDesenho = Math.ceil(bolinhasAtuaisFloat);
+
+            for (let i = 1; i <= limiteDeDesenho; i++) {
+                const angle = (i * 137.508 * (Math.PI / 180)) + anguloGlobal;
+                const r = c * Math.sqrt(i);
+
+                const x = centerX + r * Math.cos(angle);
+                const y = centerY + r * Math.sin(angle);
+
+                let raioAtual = baseDotRadius;
+
+                if (!animacaoConcluida && i > bolinhasAtuaisFloat) {
+                    let fracaoDeCrescimento = 1 - (i - bolinhasAtuaisFloat);
+                    raioAtual = baseDotRadius * fracaoDeCrescimento;
+                }
+
+                // A COR DINÂMICA
+                if (animacaoConcluida) {
+                    ctx.fillStyle = "#FFFFFF";
+                } else if (CORES_DESDE_O_INICIO) {
+                    if (progressoAtual < INICIO_BRANQUEAMENTO) {
+                        ctx.fillStyle = dots[i - 1].secretColor;
+                    } else {
+                        const fracaoFade = (progressoAtual - INICIO_BRANQUEAMENTO) / (1.0 - INICIO_BRANQUEAMENTO);
+                        const dot = dots[i - 1];
+                        
+                        const satFade = dot.s * (1 - fracaoFade);
+                        const lumFade = dot.l + ((100 - dot.l) * fracaoFade);
+                        
+                        ctx.fillStyle = `hsl(${dot.h}, ${satFade}%, ${lumFade}%)`;
+                    }
+                } else {
+                    ctx.fillStyle = "#FFFFFF";
+                }
+
+                ctx.beginPath();
+                ctx.arc(x, y, raioAtual, 0, Math.PI * 2);
+                ctx.fill();
+
+                dots[i - 1].x = x;
+                dots[i - 1].y = y;
+                dots[i - 1].radius = raioAtual;
+            }
+        }
+
+        // ==========================================
+        // 6. O MODO INTERATIVO (Cliques e Mouse)
+        // ==========================================
+        canvas.addEventListener('mousemove', (e) => {
+            if (!animacaoConcluida) return; 
+
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+            let isHovering = false;
+
+            for (let dot of dots) {
+                const dist = Math.sqrt((mouseX - dot.x) ** 2 + (mouseY - dot.y) ** 2);
+                if (dist <= dot.radius) {
+                    isHovering = true;
+                    break;
+                }
+            }
+            canvas.style.cursor = isHovering ? 'pointer' : 'default';
+        });
+
+        canvas.addEventListener('click', (e) => {
+            if (!animacaoConcluida || isAnimatingRipple) return; 
+
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            for (let dot of dots) {
+                const dist = Math.sqrt((mouseX - dot.x) ** 2 + (mouseY - dot.y) ** 2);
+                
+                if (dist <= dot.radius) {
+                    if (corAtualDoFundo === dot.secretColor) return; 
+                    dispararOnda(dot.x, dot.y, dot.secretColor);
+                    break;
+                }
+            }
+        });
+
+        // ==========================================
+        // 7. A ONDA DE COR
+        // ==========================================
+        function dispararOnda(x, y, novaCor) {
+            isAnimatingRipple = true;
+
+            const ripple = document.createElement('div');
+            ripple.classList.add('ripple');
+            
+            const rippleSize = 10; 
+            ripple.style.width = `${rippleSize}px`;
+            ripple.style.height = `${rippleSize}px`;
+            ripple.style.left = `${x - (rippleSize / 2)}px`;
+            ripple.style.top = `${y - (rippleSize / 2)}px`;
+            ripple.style.backgroundColor = novaCor;
+
+            bgContainer.appendChild(ripple);
+
+            const diagonalDaTela = Math.sqrt(window.innerWidth ** 2 + window.innerHeight ** 2);
+            const scaleAmount = (diagonalDaTela * 2) / rippleSize;
+
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    ripple.style.transform = `scale(${scaleAmount})`;
+                });
+            });
+
+            setTimeout(() => {
+                bgContainer.style.backgroundColor = novaCor; 
+                corAtualDoFundo = novaCor; 
+                ripple.remove(); 
+                isAnimatingRipple = false; 
+            }, 800);
+        }
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            if (animacaoConcluida && !GIRO_INFINITO) {
+                desenharQuadroDaEspiral(BOLINHAS_FIM, 1.0);
+            }
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        init();
+    </script>
+</body>
+</html>
